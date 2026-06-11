@@ -2,34 +2,41 @@
 
 namespace App\Jobs;
 
-use App\Models\Lead;
-use App\Models\Workflow;
-use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use App\Models\Workflow;
+use App\Services\AutomationService;
 
 class RunWorkflowJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use Dispatchable, InteractsWithQueue, SerializesModels;
 
-    public function __construct(
-        public string $triggerEvent,
-        public Lead $lead,
-        public array $context = [],
-    ) {}
+    public $triggerEvent;
+    public $model;
+    public $extraData;
 
-    public function handle(): void
+    public function __construct($triggerEvent, $model, $extraData = [])
     {
+        $this->triggerEvent = $triggerEvent;
+        $this->model = $model;
+        $this->extraData = $extraData;
+    }
+
+    public function handle(AutomationService $automationService)
+    {
+        $tenantId = $this->model->tenant_id ?? $this->extraData['tenant_id'] ?? null;
+        if (!$tenantId) return;
+
         $workflows = Workflow::query()
-            ->where('tenant_id', $this->lead->tenant_id)
+            ->where('tenant_id', $tenantId)
             ->where('trigger_event', $this->triggerEvent)
             ->where('is_active', true)
             ->get();
 
         foreach ($workflows as $workflow) {
-            // Action execution will be implemented per workflow action types.
+            $automationService->executeWorkflow($workflow, $this->model, $this->extraData);
         }
     }
 }
